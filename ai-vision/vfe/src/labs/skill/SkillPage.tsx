@@ -424,11 +424,11 @@ export function SkillPage() {
               </span>
             ) : null}
           </LabsCatalogueHeading>
-          {statsState === "ready" && data ? (
+          {canQueryStats ? (
             <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
               {(["failedReads", "errors"] as const).map((field) => {
                 const { total, names } = failures[field]
-                const events = data.overview[field] ?? total
+                const events = data ? (data.overview[field] ?? total) : null
                 return (
                   <span key={field}>
                     {t(`labs.skill.topic.filter${field}`)}{" "}
@@ -436,7 +436,7 @@ export function SkillPage() {
                       {events?.toLocaleString() ?? "—"}
                     </strong>
                     {" · "}
-                    {total === null
+                    {!data || total === null
                       ? t("labs.skill.topic.affectedUnknown")
                       : t("labs.skill.topic.affectedSkills", {
                           count: names.size,
