@@ -41,6 +41,7 @@ import {
   listSkillStats,
 } from "@/labs/skill/skillApi"
 import {
+  skillFailureSummary,
   skillProvenanceCounts,
   skillQueryErrorCode,
   skillTraceHref,
@@ -197,6 +198,13 @@ export function SkillPage() {
     () => new Map(observedStats.map((stat) => [stat.name, stat])),
     [observedStats]
   )
+  const failures = useMemo(
+    () => ({
+      failedReads: skillFailureSummary(statByName, "failedReads"),
+      errors: skillFailureSummary(statByName, "errors"),
+    }),
+    [statByName]
+  )
   const observedIds = useMemo(
     () => new Set(observedStats.map((stat) => stat.name)),
     [observedStats]
@@ -218,7 +226,11 @@ export function SkillPage() {
       value === "all" ||
       (value === "observed" && !!stat) ||
       (value === "imported" && statsState === "ready" && !!config && !stat) ||
-      (value === "error" && !!(stat?.errors || stat?.failedReads)) ||
+      (value === "error" &&
+        (failures.failedReads.names.has(name) ||
+          failures.errors.names.has(name))) ||
+      ((value === "failedReads" || value === "errors") &&
+        failures[value].names.has(name)) ||
       (value === "inferred" && !!(provenance?.inferred || stat?.failedReads)) ||
       (value === "reported" && !!provenance?.reported)
     )
@@ -228,6 +240,8 @@ export function SkillPage() {
     "observed",
     "imported",
     "error",
+    "failedReads",
+    "errors",
     "inferred",
     "reported",
   ]
@@ -410,6 +424,28 @@ export function SkillPage() {
               </span>
             ) : null}
           </LabsCatalogueHeading>
+          {statsState === "ready" && data ? (
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+              {(["failedReads", "errors"] as const).map((field) => {
+                const { total, names } = failures[field]
+                const events = data.overview[field] ?? total
+                return (
+                  <span key={field}>
+                    {t(`labs.skill.topic.filter${field}`)}{" "}
+                    <strong className="font-medium text-foreground">
+                      {events?.toLocaleString() ?? "—"}
+                    </strong>
+                    {" · "}
+                    {total === null
+                      ? t("labs.skill.topic.affectedUnknown")
+                      : t("labs.skill.topic.affectedSkills", {
+                          count: names.size,
+                        })}
+                  </span>
+                )
+              })}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-0 basis-full md:min-w-40 md:flex-1 md:basis-auto">
               <Search className="pointer-events-none absolute top-2 left-2 size-4 text-muted-foreground" />
