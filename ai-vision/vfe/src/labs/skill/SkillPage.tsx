@@ -205,36 +205,22 @@ export function SkillPage() {
     }),
     [statByName]
   )
-  const observedIds = useMemo(
-    () => new Set(observedStats.map((stat) => stat.name)),
-    [observedStats]
-  )
-  const allNames = useMemo(
-    () => [
-      ...new Set([
-        ...observedStats.map((stat) => stat.name),
-        ...configs.map((config) => config.name),
-      ]),
-    ],
-    [observedStats, configs]
-  )
-  const matchesFilter = (name: string, value: string) => {
-    const stat = statByName.get(name),
-      config = configByName.get(name),
-      provenance = stat ? skillProvenanceCounts(stat) : null
-    return (
-      value === "all" ||
-      (value === "observed" && !!stat) ||
-      (value === "imported" && statsState === "ready" && !!config && !stat) ||
-      (value === "error" &&
-        (failures.failedReads.names.has(name) ||
-          failures.errors.names.has(name))) ||
-      ((value === "failedReads" || value === "errors") &&
-        failures[value].names.has(name)) ||
-      (value === "inferred" && !!(provenance?.inferred || stat?.failedReads)) ||
-      (value === "reported" && !!provenance?.reported)
+  const observedNames = useMemo(() => [...statByName.keys()], [statByName])
+  const sortedNames = useMemo(() => {
+    const names = [...new Set([...observedNames, ...configByName.keys()])]
+    const value = (stat: SkillStat | undefined) =>
+      sort === "p95"
+        ? stat?.p95Ms
+        : sort === "errors"
+          ? stat?.errorRate
+          : stat?.calls
+    return names.sort((a, b) =>
+      sort === "name"
+        ? a.localeCompare(b)
+        : (value(statByName.get(b)) ?? -1) - (value(statByName.get(a)) ?? -1) ||
+          a.localeCompare(b)
     )
-  }
+  }, [observedNames, configByName, statByName, sort])
   const filterValues = [
     "all",
     "observed",
@@ -245,30 +231,56 @@ export function SkillPage() {
     "inferred",
     "reported",
   ]
-  const cards = (() => {
+  const cards = useMemo(() => {
     const needle = keyword.trim().toLowerCase()
-    return allNames
-      .filter((name) => {
-        const config = configByName.get(name)
-        const matches =
-          !needle ||
-          `${name}\n${config?.description ?? ""}`.toLowerCase().includes(needle)
-        return matches && matchesFilter(name, filter)
-      })
-      .sort((a, b) => {
-        const x = statByName.get(a),
-          y = statByName.get(b)
-        const value = (stat: SkillStat | undefined) =>
-          sort === "p95"
-            ? stat?.p95Ms
-            : sort === "errors"
-              ? stat?.errorRate
-              : stat?.calls
-        return sort === "name"
-          ? a.localeCompare(b)
-          : (value(y) ?? -1) - (value(x) ?? -1) || a.localeCompare(b)
-      })
-  })()
+    if (!needle && filter === "all") return sortedNames
+    return sortedNames.filter((name) => {
+      if (needle) {
+        const description = configByName.get(name)?.description ?? ""
+        if (!`${name}\n${description}`.toLowerCase().includes(needle))
+          return false
+      }
+      switch (filter) {
+        case "all":
+          return true
+        case "observed":
+          return statByName.has(name)
+        case "imported":
+          return (
+            statsState === "ready" &&
+            configByName.has(name) &&
+            !statByName.has(name)
+          )
+        case "error":
+          return (
+            failures.failedReads.names.has(name) ||
+            failures.errors.names.has(name)
+          )
+        case "failedReads":
+        case "errors":
+          return failures[filter].names.has(name)
+        case "inferred":
+        case "reported": {
+          const stat = statByName.get(name)
+          return (
+            !!stat &&
+            (!!skillProvenanceCounts(stat)?.[filter] ||
+              (filter === "inferred" && !!stat.failedReads))
+          )
+        }
+        default:
+          return false
+      }
+    })
+  }, [
+    keyword,
+    filter,
+    sortedNames,
+    configByName,
+    statByName,
+    statsState,
+    failures,
+  ])
   const identity = JSON.stringify({
     ...params,
     from: isCustom ? fromTimestamp : undefined,
@@ -338,8 +350,13 @@ export function SkillPage() {
         )
     }
   }
-  const slowest = (pick: (stat: SkillStat) => number | null) =>
-    slowestSkillBy(observedStats, pick)
+  const slowest = useMemo(
+    () => ({
+      p50: slowestSkillBy(observedStats, (stat) => stat.p50Ms),
+      p95: slowestSkillBy(observedStats, (stat) => stat.p95Ms),
+    }),
+    [observedStats]
+  )
   return (
     <SpaceAgentGuard>
       <div className="flex min-w-0 flex-col gap-4 overflow-hidden px-4 pt-3 pb-6">
@@ -398,8 +415,8 @@ export function SkillPage() {
             {data ? (
               <SkillOverview
                 overview={data.overview}
-                slowestSkillName={slowest((stat) => stat.p95Ms)}
-                slowestP50SkillName={slowest((stat) => stat.p50Ms)}
+                slowestSkillName={slowest.p95}
+                slowestP50SkillName={slowest.p50}
               />
             ) : null}
           </LabsCatalogueOverview>
@@ -632,7 +649,7 @@ export function SkillPage() {
         open={canManage && importOpen}
         onOpenChange={setImportOpen}
         spaceId={spaceId}
-        observedSkillNames={[...observedIds]}
+        observedSkillNames={observedNames}
       />
     </SpaceAgentGuard>
   )
